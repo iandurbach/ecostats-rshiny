@@ -16,18 +16,14 @@ knitr::opts_chunk$set(
 
 ## What this app does
 
-Vocomatcher helps you decide which detections from several autonomous recorders are the **same gibbon call**. It places detections on a common UTC timeline, shows the recorder positions and measured bearings on a map, and draws time-aligned spectrograms for selected detections. You can create and revise groups by hand or ask the app to propose groups automatically.
+Vocomatcher helps you decide which detections from several autonomous recorders are the **same gibbon call**. It places detections on a common UTC timeline, shows the recorder positions and measured bearings on a map, and draws time-aligned spectrograms for selected detections. The app can propose call matches automatically. After reviewing calls, you can optionally group them into singing bouts and link bouts to individuals across recording sessions.
 
 The main output is a record of:
 
-- detections assigned to a call group;
+- detections assigned to calls, with optional bout and individual identifiers and focal-detection flags;
 - detections marked for removal;
 - notes, grouping method, and suspect-bearing flags; and
 - optional input files and an analysis script for the `acre` acoustic spatial capture–recapture package.
-
-This guide describes the app as updated in November 2026.
-
-> **The most important rule:** one group should represent one real call. A group may contain detections from several recorders, but should not contain two detections from the same call-recorder combination merely because they occur close together.
 
 ## The screen at a glance
 
@@ -110,11 +106,12 @@ The app currently expects PCM WAV files with 16-, 24-, or 32-bit samples. A data
 5. Click **Select WAV root folder** and choose the folder immediately above the recorder-specific WAV folders.
 6. Click **Load data**.
 7. Use **Previous/Next cluster** and **Previous/Next session** to reach the data you want to inspect.
-8. Select likely matching detections on the timeline.
+8. Choose **Call** under **Grouping level** and select likely matching detections on the timeline.
 9. Compare their aligned spectrograms and bearing arrows.
 10. Click **Group**, or use **Auto group** and review the proposal.
 11. Repeat until the session has been reviewed.
-12. Click **Export RData** to save work that can be reloaded later.
+12. Optionally make a second pass in **Bout** mode and a third pass in **Individual** mode (steps 6 and 7).
+13. Click **Export RData** to save work that can be reloaded later.
 
 ## Step 1: load detection and audio data
 
@@ -203,6 +200,8 @@ The y-axis lists recorder IDs and the x-axis is UTC time. Dot appearance indicat
 - **very pale grey:** marked as removed;
 - **larger with a black outline:** currently selected. Its fill still reflects whether it is active, grouped, or removed.
 
+Grouped fills use 20% opacity. The fill colour indicates the highest assigned level. The status line counts detections at each level, so a detection assigned to an individual also counts toward its bout and call.
+
 Hover over a dot to see its detection ID, recorder ID, and UTC time. Grouped points also show the group label.
 
 ### Map
@@ -218,7 +217,9 @@ Use the map’s **+** and **−** controls to change map scale, and drag to pan.
 
 ### Spectrogram panel
 
-Selecting one or more points generates stacked, time-aligned spectrograms in the right panel. The same horizontal coordinate represents the same UTC time in every row, making echoes, offsets, and genuinely matching call structure easier to compare.
+In **Call** mode, selecting one or more points generates stacked, time-aligned spectrograms in the right panel. The same horizontal coordinate represents the same UTC time in every row, making echoes, offsets, and genuinely matching call structure easier to compare.
+
+In **Bout** and **Individual** modes, the panel shows only directly selected (focal) detections. Each row starts at zero seconds so you can compare sounds recorded minutes or days apart.
 
 The spectrogram title/labels identify the detections and recorders. If the panel displays an error rather than an image, first check the WAV-root layout and filenames.
 
@@ -242,7 +243,7 @@ Use:
 
 A recording session is a continuous set of recording intervals. Gaps of no more than 30 minutes are joined; a larger gap starts a new session. The header always reports the current cluster, session index, UTC start and stop, and number of detections.
 
-Navigation is bounded: clicking Previous on the first item or Next on the last item leaves you where you are. Changing cluster or session clears the current selection and review view, but it does **not** erase groups already created elsewhere.
+Navigation is bounded: clicking Previous on the first item or Next on the last item leaves you where you are. Changing cluster or session clears the selection in Call and Bout modes. Individual mode keeps the selection across sessions so you can link bouts. Saved group assignments persist as you navigate.
 
 ### Zoom the timeline
 
@@ -266,7 +267,7 @@ At more than 100%, scroll within the spectrogram panel to inspect the full image
 
 ## Step 4: select detections
 
-There are two ways to select points:
+Start in **Call** mode. There are two ways to select points:
 
 1. **Click** a dot to toggle that one detection on or off.
 2. **Drag a rectangle** over an area of the timeline to add every enclosed detection.
@@ -288,7 +289,23 @@ Practical selection method:
 4. Inspect the map bearings.
 5. Click individual points to add or remove borderline detections.
 
-## Step 5A: group calls manually
+## Step 5: group detections into calls
+
+A **detection** is one microphone’s record of a sound. The three grouping levels answer different questions.
+
+| Grouping level | What belongs together? | Recording scope |
+|---|---|---|
+| **Call** | Detections of one distinct shout. If three microphones hear the same shout, group the three detections as one call. | One session |
+| **Bout** | Calls made by one individual during a continuous singing period, typically lasting minutes. | One session |
+| **Individual** | Bouts you attribute to the same gibbon. An individual may sing at similar times on several days. | One or more sessions |
+
+Under **Grouping level**, select the **Call**, **Bout**, or **Individual** radio button before selecting points. Switching levels clears the selection. The same action buttons stay in place. **Group**, **Ungroup**, **Previous group**, **Next group**, and **Clear all groups** act at the selected level. **Clear selection** releases the highlighted detections. **Remove**, **Auto group**, and **Auto group all** work only at Call level and are shaded red and disabled at the other levels.
+
+```{r grouping-controls, echo=FALSE, out.width='100%', fig.align='center', fig.cap='Grouping controls with Bout selected. Group now assigns calls to a bout. The three red-shaded buttons are disabled.'}
+knitr::include_graphics("images/grouping-controls.png")
+```
+
+Choose **Call** for this first pass. Use the UTC-aligned spectrograms and bearings to decide whether detections on different recorders capture the same shout. You can also assign a call ID to a single detection.
 
 ### Create a new group
 
@@ -320,19 +337,11 @@ If you are reviewing a group with **Previous group** or **Next group**, you can 
 
 Removed detections are taken out of any group and displayed in pale grey. “Remove” means excluded from grouping/acre input, not deleted from the source database. Selecting a removed point and grouping it again restores it to active use.
 
-### Group calls into bouts and bouts into individuals
+### Clear all calls in the session
 
-After grouping calls, choose **Bout**. Click or box-select detections from calls in the current session, then click **Group**. Each directly selected detection is focal. The timeline highlights every detection in the selected calls, and the map shows their bearings with the usual suspect-bearing colours. Only focal detections appear in the spectrogram, each starting at zero seconds.
+In Call mode, **Clear all groups** asks for confirmation and clears call assignments in the current session. Detections that lose their call assignment also lose their bout and individual assignments. Export a checkpoint first if you may need to recover them.
 
-Choose **Individual** to select whole bouts. You can select a bout, change sessions, and add another bout before clicking **Group**. Focal detections for this pass are recorded separately. **Previous group** and **Next group** review the selected grouping level. **Clear selection** drops the selection across sessions. Remove and automatic grouping are available in Call mode.
-
-**Ungroup** dissolves the selected bout or individual. Dissolving a bout preserves its calls and removes their individual assignment. Dissolving an individual preserves its bouts and calls. New detections added to a call inherit its assignments. Group exports and acre detection records include `bout_ID`, `individual_ID`, `bout_focal`, and `individual_focal`.
-
-### Clear all groups
-
-Click **Clear all groups**, read the confirmation dialog, and confirm. In Call or Bout mode this clears the selected level in the current session. In Individual mode it dissolves all individuals across all sessions. Removed detections are retained. This operation cannot be undone inside the app, so export a checkpoint first if needed.
-
-## Step 5B: group calls automatically
+### Group calls automatically
 
 Automatic grouping is designed as a proposal-and-review workflow.
 
@@ -375,7 +384,29 @@ It then solves a set-packing problem: chosen groups cannot share a detection. Th
 
 Use **Previous group** and **Next group** to step through the groups belonging to the current session. The app selects each group and zooms the timeline around it. The status line displays the current group ID and the number of groups in the session.
 
-## Step 6: adjust spectrogram settings
+## Step 6 (optional): group calls into bouts
+
+Choose **Bout** after grouping calls in the session. Look for a continuous stretch of calls that you attribute to one singing gibbon.
+
+1. Click a detection in each call you want to include, or drag a box around several. Each directly selected detection is **focal**. The app highlights every detection in those calls, including detections on other microphones.
+2. Compare the focal spectrograms, each starting at zero seconds. The map shows bearings for the whole selection. Grey arrows retain their suspect-bearing flag.
+3. Click **Group** to assign the selected calls a bout ID. To extend a bout, select a call already in it together with the new calls, then click **Group**. Points assigned through bout level appear blue.
+4. Use **Previous group** and **Next group** to review bouts in this session. To dissolve one, select a member and click **Ungroup**. All calls in that bout lose their bout assignment and any individual assignment, but retain their call IDs.
+
+**Clear selection** lets you start a fresh selection. **Clear all groups** dissolves all bouts in the current session after confirmation. Export an RData checkpoint to save the bout IDs and the focal detections you used.
+
+## Step 7 (optional): group bouts into individuals
+
+Choose **Individual** once you have grouped the relevant bouts. Start in any session containing a bout you want to assign.
+
+1. Click a detection in a bout, or box-select detections from several bouts. Each directly selected detection is focal for the individual pass. All detections in those bouts join the selection.
+2. Navigate to another recording session and select any additional bouts you attribute to the same gibbon. Earlier selections remain active. Compare the focal spectrograms on their elapsed-time axes and inspect the bearings from all selected detections.
+3. Click **Group** to assign one individual ID to the selected bouts. You can start with a single bout and add others later by selecting a member of the existing individual along with the new bouts. Points assigned to an individual appear orange.
+4. Use **Previous group** and **Next group** to review individuals across sessions. To dissolve one individual, select a member and click **Ungroup**. Its bouts across all sessions retain their bout and call IDs.
+
+**Clear selection** releases the selection across sessions. **Clear all groups** at this level dissolves **every individual across all loaded sessions** after confirmation. Calls and bouts remain available for reassignment. Export an RData checkpoint to save the individual IDs and their separate focal flags.
+
+## Step 8: adjust spectrogram settings
 
 Settings in the sidebar are applied when the comparison image is generated or regenerated.
 
@@ -403,7 +434,7 @@ The default, `0`, displays the detected interval only. Enter a non-negative valu
 
 Higher quality affects rendering time and memory, not the underlying audio or grouping result. Use Standard while screening and raise quality when close visual comparison is necessary.
 
-## Step 7: save, resume, and export
+## Step 9: save, resume, and export
 
 ### Export RData — your resumable checkpoint
 
@@ -415,18 +446,18 @@ detection_groups_20260817_143000.RData
 
 It contains two R objects:
 
-- `groups`: one row per grouped detection, including `group_ID`, `grouping_method`, `Notes`, `suspect_bearing`, `call_type`, and `bearing` alongside detection information;
+- `groups`: one row per grouped detection, including the call identifier `group_ID`, optional `bout_ID` and `individual_ID`, separate `bout_focal` and `individual_focal` flags, `grouping_method`, `Notes`, `suspect_bearing`, `call_type`, and `bearing` alongside detection information;
 - `removed_points`: detections marked as removed, including notes, suspect-bearing state, `call_type`, and `bearing`.
 
 In these two objects, `bearing` is the absolute direction **in degrees clockwise from north**, after accounting for recorder orientation. Missing measurements remain `NA`; call type comes from the database and is not inferred from grouping. Older checkpoints remain loadable; exporting again obtains these measurements from the loaded databases.
 
 Save checkpoints regularly and keep the original databases unchanged alongside them.
 
-### Work in short bouts
+### Pause and resume a review
 
 You do not need to finish every session in a recorder cluster at once. A cluster may contain many recording sessions, so a practical workflow is to review a few sessions, save a checkpoint, close the app, and resume later.
 
-#### At the start of the first bout
+#### When you begin reviewing
 
 1. Select all SQLite databases for the recorder cluster.
 2. Select the matching WAV root folder.
@@ -459,7 +490,7 @@ Alternatively, rename or copy the downloaded checkpoint to include the cluster a
 NCNX06_through_session_05.RData
 ```
 
-#### At the start of the next bout
+#### When you resume reviewing
 
 The order is important:
 
@@ -468,7 +499,7 @@ The order is important:
 3. Click **Select WAV root folder** and select the same matching WAV root.
 4. Click **Load data** and wait for the detections to appear.
 5. Click **Load existing groups**.
-6. Select the **most recent RData checkpoint** from the previous bout.
+6. Select the **most recent RData checkpoint** from the previous review.
 7. Wait for the notification confirming how many groups and removed detections were restored.
 8. Use **Next session** to return to the first unfinished session recorded in your work log or checkpoint filename.
 9. Confirm that earlier grouped detections show their grouping-level colour and removed detections appear pale grey.
@@ -476,9 +507,9 @@ The order is important:
 
 > **Do not click “Load existing groups” before “Load data.”** The app must first recreate the detections from the databases so that it can match the saved group and removal records back to them.
 
-Loading a checkpoint restores the scientific decisions saved in `groups` and `removed_points`, including notes, manual/automated method labels, and suspect-bearing flags. It does **not currently restore** the last displayed cluster or session, timeline zoom, selected points, spectrogram zoom, or spectrogram settings. You must navigate back to the first unfinished session yourself; this is why a short work log or informative checkpoint filename is helpful.
+Loading a checkpoint restores the scientific decisions saved in `groups` and `removed_points`, including call, bout and individual assignments, focal detections, notes, manual/automated method labels, and suspect-bearing flags. It does **not currently restore** the last displayed cluster or session, timeline zoom, selected points, spectrogram zoom, or spectrogram settings. You must navigate back to the first unfinished session yourself; this is why a short work log or informative checkpoint filename is helpful.
 
-After restoration, **Auto group** and **Auto group all** protect detections that are already grouped or removed. New groups continue with IDs above the highest restored group ID, so resuming does not overwrite the work from earlier bouts.
+After restoration, **Auto group** and **Auto group all** protect detections that are already grouped or removed. New groups continue with IDs above the highest restored group ID, so resuming does not overwrite the work from earlier reviews.
 
 Repeat this save–close–reload cycle until every session in the cluster has been reviewed. After the final session, create one final RData export and label it clearly as the completed cluster result.
 
@@ -505,7 +536,7 @@ The bundle includes five R objects:
 - `survey.length`: recording-session durations in seconds; and
 - `metadata`: UTM details, recorder and capture lookup tables, source database paths, and export notes.
 
-Each row of `captures` also includes `call_type`, `suspect_bearing`, unique `rec_id`, full `recorder_ID`, and the original app `group_ID` (`NA` for unmatched singleton detections). Acre's `ID` is renumbered: it must not be compared directly with the app's group ID. Use `group_ID` or `metadata$capture_lookup` to trace groups.
+Each row of `captures` carries `bout_ID`, `individual_ID`, `bout_focal`, and `individual_focal`. It also includes `call_type`, `suspect_bearing`, unique `rec_id`, full `recorder_ID`, and the original app `group_ID` (`NA` for unmatched singleton detections). Acre's `ID` is renumbered: it must not be compared directly with the app's group ID. Use `group_ID` or `metadata$capture_lookup` to trace groups.
 
 The numeric `trap` identifies a row of `traps[[session]]`, whose row names contain the full recorder IDs. Rows within each session table are sorted alphabetically by full recorder ID, independent of recorder position. A complete single array maps a–e to 1–5. With multiple arrays loaded, numbering restarts within each array. Captures can omit trap numbers when those recorders have no detections; retain their coordinate rows. Acre requires numeric row indices, rather than letter trap names. `metadata$trap_lookup` records the mapping explicitly.
 
@@ -538,7 +569,8 @@ For careful, reproducible work:
 11. Review ungrouped reddish purple points and false detections.
 12. Export an RData checkpoint.
 13. Move to the next session, then the next cluster.
-14. At the end, export a final RData file and, if required, the acre bundle and script.
+14. If required, review calls in Bout mode within each session, then link bouts in Individual mode across sessions.
+15. At the end, export a final RData file and, if required, the acre bundle and script.
 
 ## Troubleshooting and cautions
 
@@ -551,7 +583,7 @@ For careful, reproducible work:
 
 ### The wrong calls appear aligned
 
-The database time offset nearest each detection is applied to standardise arrival time. Check `Trex_Time_Offset` and UTC conventions if alignment is systematically wrong. The app treats database timestamps as UTC.
+In Bout and Individual modes each spectrogram begins at zero by design. Choose Call to compare UTC timing. The database time offset nearest each detection is applied to standardise arrival time. Check `Trex_Time_Offset` and UTC conventions if alignment is systematically wrong. The app treats database timestamps as UTC.
 
 ### Map arrows do not appear
 
@@ -559,11 +591,11 @@ Arrows appear only for selected detections with usable recorder locations and be
 
 ### Auto group finds nothing
 
-There may be no eligible multi-recorder candidate after the visible start, or possible partners may already be grouped/removed. Pan left, inspect reddish purple points, and try again. A genuine call detected by only one recorder remains ungrouped unless handled downstream as a singleton in the acre export.
+There may be no eligible multi-recorder candidate after the visible start, or possible partners may already be grouped/removed. Pan left, inspect reddish purple points, and try again. A genuine call detected by only one recorder can be grouped manually or handled downstream as a singleton in the acre export.
 
 ### A button appears to do nothing
 
-Read the notification in the browser and the status line below the action bar. Most actions require loaded data, a selection, or at least one existing group in the session.
+Check **Grouping level**. Red-shaded buttons are disabled in Bout and Individual modes. For enabled buttons, read the notification in the browser and the status line below the action bar. Most actions require loaded data, a selection, or at least one existing group in the session.
 
 ### Browser refresh or app shutdown
 
@@ -585,12 +617,13 @@ Grouping state lives in the current Shiny session until exported. Refreshing, cl
 | Image quality | Render at 1×, 2×, or 3× | Spectrogram rendering |
 | Previous/Next cluster | Change recorder cluster | View |
 | Previous/Next session | Change recording session | View |
-| Notes | Attach text to the next Group or Remove action | Selected detections |
+| Grouping level | Choose Call, Bout, or Individual | Action bar and selection |
+| Notes | Attach text to the next call-level Group or Remove action | Selected detections |
 | Group | Create a group or add to one selected group | Selection |
 | Ungroup | Delete one selected/reviewed group assignment | Whole group |
 | Remove | Mark detections excluded and remove their groups | Selection |
 | Clear selection | Deselect all points | Selection |
-| Previous/Next group | Select and zoom to groups for review | Current session |
+| Previous/Next group | Review groups at the selected level | Current session for calls and bouts, all sessions for individuals |
 | Auto group | Create and focus the next eligible proposal | Current session/from visible start |
 | Auto group all | Create all eligible proposals | Current session |
 | Clear all groups | Clear group assignments after confirmation | Current session for calls and bouts, all sessions for individuals |
