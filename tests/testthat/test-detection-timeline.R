@@ -304,7 +304,7 @@ test_that("group membership exports keep the requested group data frame shape", 
 
   grouped <- export_grouped_detections(membership, rows)
 
-  expect_named(grouped, c("group_ID", "grouping_method", "detection_ID", "recorder_ID", "detection_start_time", "detection_end_time", "Notes", "suspect_bearing", "call_type", "bearing"))
+  expect_named(grouped, c("group_ID", "grouping_method", "detection_ID", "recorder_ID", "detection_start_time", "detection_end_time", "Notes", "suspect_bearing", "call_type", "bearing", "bout_ID", "individual_ID", "bout_focal", "individual_focal"))
   expect_equal(grouped$group_ID, c(3L, 3L))
   expect_equal(grouped$grouping_method, c("manual", "manual"))
   expect_equal(grouped$Notes, c("same call", "same call"))
@@ -403,7 +403,7 @@ test_that("acre export bundle includes groups and singleton nonremoved detection
 
   bundle <- build_acre_export_bundle(timeline, mics, sessions, grouped, removed, source_db_paths = "one.sqlite3")
 
-  expect_named(bundle$captures, c("session", "ID", "trap", "bearing", "toa", "call_type", "suspect_bearing", "rec_id", "recorder_ID", "group_ID"))
+  expect_named(bundle$captures, c("session", "ID", "trap", "bearing", "toa", "call_type", "suspect_bearing", "rec_id", "recorder_ID", "group_ID", "bout_ID", "individual_ID", "bout_focal", "individual_focal"))
   expect_false(any(c("dist", "ss") %in% names(bundle$captures)))
   expect_equal(nrow(bundle$captures), 3)
   expect_equal(bundle$captures$ID[bundle$captures$trap %in% c(1L, 2L)][1:2], c(1L, 1L))

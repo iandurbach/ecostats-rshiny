@@ -196,8 +196,10 @@ Check these common causes:
 
 The y-axis lists recorder IDs and the x-axis is UTC time. Dot appearance indicates state:
 
-- **red:** active and not yet grouped;
-- **pale green:** already grouped;
+- **reddish purple:** active and not yet grouped;
+- **bluish green:** assigned to a call;
+- **blue:** assigned to a bout;
+- **orange:** assigned to an individual;
 - **very pale grey:** marked as removed;
 - **larger with a black outline:** currently selected. Its fill still reflects whether it is active, grouped, or removed.
 
@@ -318,9 +320,17 @@ If you are reviewing a group with **Previous group** or **Next group**, you can 
 
 Removed detections are taken out of any group and displayed in pale grey. “Remove” means excluded from grouping/acre input, not deleted from the source database. Selecting a removed point and grouping it again restores it to active use.
 
-### Clear all groups in one session
+### Group calls into bouts and bouts into individuals
 
-Click **Clear all groups**, read the confirmation dialog, and confirm. This clears group assignments only in the current session. Removed detections are retained. This operation cannot be undone inside the app, so export a checkpoint first if needed.
+After grouping calls, choose **Bout**. Click or box-select detections from calls in the current session, then click **Group**. Each directly selected detection is focal. The timeline highlights every detection in the selected calls, and the map shows their bearings with the usual suspect-bearing colours. Only focal detections appear in the spectrogram, each starting at zero seconds.
+
+Choose **Individual** to select whole bouts. You can select a bout, change sessions, and add another bout before clicking **Group**. Focal detections for this pass are recorded separately. **Previous group** and **Next group** review the selected grouping level. **Clear selection** drops the selection across sessions. Remove and automatic grouping are available in Call mode.
+
+**Ungroup** dissolves the selected bout or individual. Dissolving a bout preserves its calls and removes their individual assignment. Dissolving an individual preserves its bouts and calls. New detections added to a call inherit its assignments. Group exports and acre detection records include `bout_ID`, `individual_ID`, `bout_focal`, and `individual_focal`.
+
+### Clear all groups
+
+Click **Clear all groups**, read the confirmation dialog, and confirm. In Call or Bout mode this clears the selected level in the current session. In Individual mode it dissolves all individuals across all sessions. Removed detections are retained. This operation cannot be undone inside the app, so export a checkpoint first if needed.
 
 ## Step 5B: group calls automatically
 
@@ -461,7 +471,7 @@ The order is important:
 6. Select the **most recent RData checkpoint** from the previous bout.
 7. Wait for the notification confirming how many groups and removed detections were restored.
 8. Use **Next session** to return to the first unfinished session recorded in your work log or checkpoint filename.
-9. Confirm that earlier grouped detections appear pale green and removed detections appear pale grey.
+9. Confirm that earlier grouped detections show their grouping-level colour and removed detections appear pale grey.
 10. Continue reviewing, then export a new checkpoint before stopping again.
 
 > **Do not click “Load existing groups” before “Load data.”** The app must first recreate the detections from the databases so that it can match the saved group and removal records back to them.
@@ -525,7 +535,7 @@ For careful, reproducible work:
 8. Add concise notes only when they convey useful review information.
 9. Repeat **Auto group** until no proposal remains.
 10. Use **Previous group / Next group** for a second pass.
-11. Review ungrouped red points and false detections.
+11. Review ungrouped reddish purple points and false detections.
 12. Export an RData checkpoint.
 13. Move to the next session, then the next cluster.
 14. At the end, export a final RData file and, if required, the acre bundle and script.
@@ -549,7 +559,7 @@ Arrows appear only for selected detections with usable recorder locations and be
 
 ### Auto group finds nothing
 
-There may be no eligible multi-recorder candidate after the visible start, or possible partners may already be grouped/removed. Pan left, inspect red points, and try again. A genuine call detected by only one recorder remains ungrouped unless handled downstream as a singleton in the acre export.
+There may be no eligible multi-recorder candidate after the visible start, or possible partners may already be grouped/removed. Pan left, inspect reddish purple points, and try again. A genuine call detected by only one recorder remains ungrouped unless handled downstream as a singleton in the acre export.
 
 ### A button appears to do nothing
 
@@ -583,7 +593,7 @@ Grouping state lives in the current Shiny session until exported. Refreshing, cl
 | Previous/Next group | Select and zoom to groups for review | Current session |
 | Auto group | Create and focus the next eligible proposal | Current session/from visible start |
 | Auto group all | Create all eligible proposals | Current session |
-| Clear all groups | Clear group assignments after confirmation | Current session |
+| Clear all groups | Clear group assignments after confirmation | Current session for calls and bouts, all sessions for individuals |
 | Map bearing arrow | Toggle suspect-bearing flag | Selected detection |
 | Zoom out/in/Reset | Scale aligned spectrogram image | Spectrogram panel |
 | Export RData | Save groups and removed detections | All loaded data |

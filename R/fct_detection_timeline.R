@@ -255,7 +255,7 @@ compute_spectrogram_matrix <- function(samples, sample_rate, window_size = 1024,
   )
 }
 
-prepare_comparison_spectrograms <- function(rows, wav_root, window_size = 1024, overlap = 0.75, freq_min_hz = 100, freq_max_hz = 8000, buffer_seconds = 0) {
+prepare_comparison_spectrograms <- function(rows, wav_root, window_size = 1024, overlap = 0.75, freq_min_hz = 100, freq_max_hz = 8000, buffer_seconds = 0, align_starts = FALSE) {
   if (nrow(rows) == 0) {
     stop("No detections selected.")
   }
@@ -307,7 +307,8 @@ prepare_comparison_spectrograms <- function(rows, wav_root, window_size = 1024, 
   origin_time <- min(vapply(pieces, function(piece) as.numeric(piece$segment_start_time), numeric(1)))
   origin_time <- as.POSIXct(origin_time, origin = "1970-01-01", tz = "UTC")
   pieces <- lapply(pieces, function(piece) {
-    piece$x_seconds <- piece$x_seconds + as.numeric(difftime(piece$segment_start_time, origin_time, units = "secs"))
+    if (align_starts) piece$x_seconds <- piece$x_seconds - min(piece$x_seconds) else
+      piece$x_seconds <- piece$x_seconds + as.numeric(difftime(piece$segment_start_time, origin_time, units = "secs"))
     piece
   })
 
@@ -316,6 +317,7 @@ prepare_comparison_spectrograms <- function(rows, wav_root, window_size = 1024, 
   list(
     pieces = pieces,
     origin_time = origin_time,
+    align_starts = align_starts,
     xlim = c(0, x_max),
     ylim = c(freq_min_hz, freq_max_hz) / 1000,
     zlim = range(z_values, finite = TRUE)
@@ -373,13 +375,13 @@ write_comparison_spectrogram_png <- function(comparison, out_path, width = 900, 
   graphics::axis(
     side = 1,
     at = axis_at,
-    labels = format(comparison$origin_time + axis_at, "%H:%M:%S", tz = "UTC"),
+    labels = if (isTRUE(comparison$align_starts)) axis_at else format(comparison$origin_time + axis_at, "%H:%M:%S", tz = "UTC"),
     outer = TRUE,
     line = 0,
     cex.axis = 1.25
   )
   graphics::mtext(
-    "Time (UTC)",
+    if (isTRUE(comparison$align_starts)) "Elapsed time (seconds)" else "Time (UTC)",
     side = 1,
     outer = TRUE,
     line = 2.2,
@@ -415,6 +417,7 @@ empty_grouped_detections <- function() {
     suspect_bearing = logical(0),
     call_type = character(0),
     bearing = numeric(0),
+    hierarchy_fields(data.frame()),
     stringsAsFactors = FALSE
   )
 }
@@ -430,6 +433,15 @@ empty_removed_detections <- function() {
     call_type = character(0),
     bearing = numeric(0),
     stringsAsFactors = FALSE
+  )
+}
+
+hierarchy_fields <- function(rows) {
+  data.frame(
+    bout_ID = as.integer(rows$bout_ID %||% rep(NA_integer_, nrow(rows))),
+    individual_ID = as.integer(rows$individual_ID %||% rep(NA_integer_, nrow(rows))),
+    bout_focal = (rows$bout_focal %||% rep(FALSE, nrow(rows))) %in% TRUE,
+    individual_focal = (rows$individual_focal %||% rep(FALSE, nrow(rows))) %in% TRUE
   )
 }
 
@@ -529,12 +541,12 @@ export_grouped_detections <- function(group_membership, timeline_data) {
     member <- group_membership[i, , drop = FALSE]
     rows <- timeline_data[timeline_data$rec_id %in% member$rec_id, , drop = FALSE]
     rows$suspect_bearing <- member$suspect_bearing
-    format_detection_action_rows(
+    cbind(format_detection_action_rows(
       rows,
       notes = member$Notes,
       group_id = member$group_ID,
       grouping_method = member$grouping_method
-    )
+    ), hierarchy_fields(member))
   })
   dplyr::bind_rows(pieces)
 }
@@ -724,6 +736,7 @@ build_acre_export_bundle <- function(timeline_data, mic_data, sessions, group_me
     group_ID = as.integer(active_rows$group_ID),
     stringsAsFactors = FALSE
   )
+  captures <- cbind(captures, hierarchy_fields(group_membership[match(captures$rec_id, group_membership$rec_id), , drop = FALSE]))
   captures <- captures[order(captures$session, captures$ID, captures$trap), , drop = FALSE]
 
   capture_lookup <- data.frame(
@@ -736,6 +749,7 @@ build_acre_export_bundle <- function(timeline_data, mic_data, sessions, group_me
     trap = as.integer(active_rows$trap),
     stringsAsFactors = FALSE
   )
+  capture_lookup <- cbind(capture_lookup, hierarchy_fields(group_membership[match(capture_lookup$rec_id, group_membership$rec_id), , drop = FALSE]))
   capture_lookup <- capture_lookup[order(capture_lookup$session, capture_lookup$acre_ID, capture_lookup$trap), , drop = FALSE]
 
   metadata <- list(
@@ -873,7 +887,7 @@ import_group_membership <- function(groups, timeline_data) {
   if (anyDuplicated(out$rec_id)) {
     stop("Loaded groups assign at least one detection to more than one group.")
   }
-  out
+  cbind(out, hierarchy_fields(groups))
 }
 
 import_removed_membership <- function(removed_points, timeline_data) {

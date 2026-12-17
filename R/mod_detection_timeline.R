@@ -452,6 +452,8 @@ mod_detection_timeline_ui <- function(id) {
                 div(
                   div(
                     class = "actions-wrap",
+                    radioButtons(ns("group_level"), "Grouping level", c("Call", "Bout", "Individual"), inline = TRUE),
+                    tags$style(".actions-wrap button:disabled { background-color: #f4b8b8; }"),
                     div(
                       class = "button-row",
                       div(
@@ -477,6 +479,9 @@ mod_detection_timeline_ui <- function(id) {
                       div(class = "actions-spacer"),
                       actionButton(ns("clear_session_groups"), "Clear all groups", class = "btn-sm")
                     ),
+                    tags$script(HTML("$(document).on('change', 'input[name$=group_level]', function() {
+                      $(this).closest('.actions-wrap').find('button[id$=remove_selected],button[id$=auto_group],button[id$=auto_group_all]').prop('disabled', this.value !== 'Call');
+                    });")),
                     div(
                       class = "status-row",
                       tags$span(textOutput(ns("action_summary"), inline = TRUE)),
@@ -584,7 +589,14 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     suspect_bearing_state <- reactiveVal(empty_suspect_bearing_state())
     next_group_id <- reactiveVal(1L)
     current_review_group_id <- reactiveVal(NULL)
-    action_selected_rec_ids <- reactiveVal(character(0))
+    selected_ids_state <- reactiveVal(character())
+    review_only_ids <- reactiveVal(character())
+    action_selected_rec_ids <- function(ids) {
+      if (missing(ids)) return(selected_ids_state())
+      review_only_ids(intersect(review_only_ids(), ids))
+      selected_ids_state(ids)
+    }
+    focal_ids <- reactive(setdiff(action_selected_rec_ids(), review_only_ids()))
     current_x_range <- reactiveVal(NULL)
     auto_group_cursor <- reactiveVal(NULL)
     selection_revision <- reactiveVal(0L)
@@ -806,9 +818,33 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
       paste0(nrow(groups_df()), " grouped rows | ", nrow(removed_points_df()), " removed rows")
     })
 
-    reset_navigation_view <- function() {
+    level <- reactive(input$group_level %||% "Call")
+    parent_column <- reactive(switch(level(), Call = "group_ID", Bout = "bout_ID", Individual = "individual_ID"))
+    child_column <- reactive(if (level() == "Bout") "group_ID" else "bout_ID")
+    focal_column <- reactive(if (level() == "Bout") "bout_focal" else "individual_focal")
+    members <- reactive({
+      gm <- group_membership()
+      fields <- hierarchy_fields(gm)
+      gm[names(fields)] <- fields
+      gm
+    })
+    expanded_ids <- reactive({
+      ids <- action_selected_rec_ids()
+      if (level() == "Call") return(ids)
+      gm <- members()
+      child <- gm[[child_column()]]
+      keys <- stats::na.omit(child[gm$rec_id %in% ids])
+      gm$rec_id[child %in% keys]
+    })
+    observeEvent(input$group_level, {
+      action_selected_rec_ids(character())
       current_review_group_id(NULL)
-      action_selected_rec_ids(character(0))
+    }, ignoreInit = TRUE)
+    reset_navigation_view <- function() {
+      if (level() != "Individual") {
+        current_review_group_id(NULL)
+        action_selected_rec_ids(character(0))
+      }
       current_x_range(NULL)
       auto_group_cursor(NULL)
     }
@@ -970,12 +1006,17 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
       selection_revision()
       dat$status <- detection_point_status(dat$rec_id, group_membership(), removed_membership())
       dat <- add_session_group_display(dat, group_membership())
-      dat$selected_color <- ifelse(
-        dat$status == "grouped",
-        "rgba(144,238,144,0.2)",
-        ifelse(dat$status == "removed", "rgba(128,128,128,0.1)", "#d7191c")
-      )
-      action_selected <- action_selected_rec_ids()
+      gm <- members()
+      idx <- match(dat$rec_id, gm$rec_id)
+      dat$selected_color <- ifelse(!is.na(gm$individual_ID[idx]), "#E69F00",
+        ifelse(!is.na(gm$bout_ID[idx]), "#0072B2",
+          ifelse(dat$status == "grouped", "#009E73", ifelse(dat$status == "removed", "grey", "#CC79A7"))))
+      grouped <- dat$status == "grouped"
+      if (any(grouped)) {
+        rgb <- grDevices::col2rgb(dat$selected_color[grouped])
+        dat$selected_color[grouped] <- sprintf("rgba(%d,%d,%d,0.2)", rgb[1, ], rgb[2, ], rgb[3, ])
+      }
+      action_selected <- expanded_ids()
       dat_action_selected <- dat[dat$rec_id %in% action_selected, , drop = FALSE]
       dat_active <- dat[dat$status == "active" & !dat$rec_id %in% action_selected, , drop = FALSE]
       dat_grouped <- dat[dat$status == "grouped" & !dat$rec_id %in% action_selected, , drop = FALSE]
@@ -995,7 +1036,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
             key = ~rec_id,
             text = ~paste0(rec_id, "<br>", mic_id, "<br>", format(toa, "%H:%M:%S", tz = "UTC")),
             hoverinfo = "text",
-            marker = list(size = 12, color = "#d7191c", opacity = 0.9),
+            marker = list(size = 12, color = "#CC79A7", opacity = 0.9),
             showlegend = FALSE
           )
       }
@@ -1033,7 +1074,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
             key = ~rec_id,
             text = ~paste0(rec_id, "<br>", mic_id, "<br>", format(toa, "%H:%M:%S", tz = "UTC"), "<br>", group_label),
             hoverinfo = "text",
-            marker = list(size = 12, color = "rgba(144,238,144,0.2)"),
+            marker = list(size = 12, color = dat_grouped$selected_color),
             showlegend = FALSE
           )
       }
@@ -1086,8 +1127,8 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     })
 
     selected_rows <- reactive({
-      ids <- action_selected_rec_ids()
-      dat <- session_data()
+      ids <- expanded_ids()
+      dat <- if (level() == "Call") session_data() else timeline_data()
       if (length(ids) == 0) {
         return(dat[FALSE, , drop = FALSE])
       }
@@ -1140,7 +1181,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
 
     observe({
       rows <- selected_rows()
-      mics <- current_cluster_mics()
+      mics <- mic_data()
       req(mics)
       arrows <- tryCatch(
         prepare_bearing_arrows(rows, mics, suspect_bearing_state()),
@@ -1194,6 +1235,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
         return()
       }
       selected_ids <- unique(as.character(selected$key))
+      review_only_ids(setdiff(review_only_ids(), selected_ids))
       action_selected_rec_ids(unique(c(action_selected_rec_ids(), selected_ids)))
       selection_revision(selection_revision() + 1L)
     }, ignoreNULL = FALSE)
@@ -1210,6 +1252,24 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
       rows <- selected_rows()
       if (nrow(rows) == 0) {
         showNotification("No detections selected for grouping.", type = "warning")
+        return()
+      }
+      if (level() != "Call") {
+        gm <- members()
+        take <- gm$rec_id %in% rows$rec_id
+        col <- parent_column()
+        existing <- unique(stats::na.omit(gm[[col]][take]))
+        if (length(existing) > 1L) return(showNotification("Selection spans multiple existing groups.", type = "warning"))
+        id <- if (length(existing)) existing[[1]] else max(c(0L, gm[[col]]), na.rm = TRUE) + 1L
+        gm[[col]][take] <- id
+        if (level() == "Bout" && length(existing)) {
+          individual <- unique(stats::na.omit(gm$individual_ID[take]))
+          if (length(individual)) gm$individual_ID[take] <- individual[[1]]
+        }
+        gm[[focal_column()]][take & gm$rec_id %in% focal_ids()] <- TRUE
+        group_membership(gm)
+        current_review_group_id(id)
+        action_selected_rec_ids(character())
         return()
       }
       existing_groups <- selected_group_ids(rows$rec_id, group_membership())
@@ -1233,6 +1293,11 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
         group_id = group_id,
         grouping_method = grouping_method
       )
+      if (length(existing_groups) && nrow(new_rows)) {
+        parent <- members()[match(group_id, gm$group_ID), ]
+        new_rows$bout_ID <- parent$bout_ID
+        new_rows$individual_ID <- parent$individual_ID
+      }
       group_membership(dplyr::bind_rows(gm, new_rows))
       removed_membership(rm[!rm$rec_id %in% rows$rec_id, , drop = FALSE])
       action_selected_rec_ids(setdiff(action_selected_rec_ids(), rows$rec_id))
@@ -1245,6 +1310,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     })
 
     observeEvent(input$remove_selected, {
+      if (level() != "Call") return()
       rows <- selected_rows()
       if (nrow(rows) == 0) {
         showNotification("No detections selected for removal.", type = "warning")
@@ -1265,6 +1331,14 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
 
     observeEvent(input$ungroup_selected, {
       rows <- selected_rows()
+      if (level() != "Call") {
+        gm <- members()
+        ids <- unique(stats::na.omit(gm[[parent_column()]][gm$rec_id %in% rows$rec_id]))
+        if (!nrow(rows)) ids <- current_review_group_id()
+        if (length(ids) != 1L) return(showNotification("Select one group to ungroup.", type = "warning"))
+        clear_hierarchy(gm[[parent_column()]] %in% ids)
+        return()
+      }
       group_ids <- selected_group_ids(rows$rec_id, group_membership())
       if (length(group_ids) == 0) {
         reviewed <- current_review_group_id()
@@ -1292,6 +1366,24 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     })
 
     review_group <- function(direction) {
+      if (level() != "Call") {
+        gm <- members()
+        visible <- if (level() == "Bout") session_ids() else gm$rec_id
+        ids <- sort(unique(gm[[parent_column()]][gm$rec_id %in% visible]))
+        if (!length(ids)) return()
+        i <- match(current_review_group_id() %||% NA_integer_, ids)
+        if (is.na(i)) i <- if (direction > 0) 0 else 1
+        id <- ids[(i - 1L + direction) %% length(ids) + 1L]
+        take <- gm[[parent_column()]] %in% id
+        child <- gm[[child_column()]]
+        focal <- take & gm[[focal_column()]]
+        missing <- take & !child %in% child[focal]
+        anchors <- gm$rec_id[missing][!duplicated(child[missing])]
+        action_selected_rec_ids(c(gm$rec_id[focal], anchors))
+        review_only_ids(anchors)
+        current_review_group_id(id)
+        return()
+      }
       gm <- group_membership()
       dat <- session_data()
       group_id <- next_session_group_id(current_review_group_id(), direction, dat, gm)
@@ -1387,21 +1479,39 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     }
 
     observeEvent(input$auto_group, {
+      if (level() != "Call") return()
       run_auto_group(FALSE)
     })
 
     observeEvent(input$auto_group_all, {
+      if (level() != "Call") return()
       run_auto_group(TRUE)
     })
 
+    clear_hierarchy <- function(take) {
+      gm <- members()
+      gm$individual_ID[take] <- NA_integer_
+      gm$individual_focal[take] <- FALSE
+      if (level() == "Bout") {
+        gm$bout_ID[take] <- NA_integer_
+        gm$bout_focal[take] <- FALSE
+      }
+      group_membership(gm)
+      current_review_group_id(NULL)
+      action_selected_rec_ids(character())
+    }
+    session_ids <- reactive({
+      dat <- timeline_data()
+      dat$rec_id[dat$cluster_id == current_cluster_id() & dat$session_id %in% current_session()$session_id]
+    })
     observeEvent(input$clear_session_groups, {
       group_ids <- session_group_ids(session_data(), group_membership())
-      if (length(group_ids) == 0) {
+      if (level() == "Call" && length(group_ids) == 0) {
         showNotification("There are no groups to clear in the current session.", type = "warning")
         return()
       }
       showModal(modalDialog(
-        "This will clear all groups this session. Are you sure?",
+        switch(level(), Call = "Clear all calls in this session?", Bout = "Clear all bouts in this session?", Individual = "Dissolve all individuals across all sessions?"),
         title = "Clear all groups",
         easyClose = FALSE,
         footer = tagList(
@@ -1412,6 +1522,11 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     })
 
     observeEvent(input$confirm_clear_session_groups, {
+      if (level() != "Call") {
+        clear_hierarchy(level() == "Individual" | members()$rec_id %in% session_ids())
+        removeModal()
+        return()
+      }
       dat <- session_data()
       group_ids <- session_group_ids(dat, group_membership())
       group_membership(clear_session_group_membership(group_membership(), dat))
@@ -1432,24 +1547,22 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
     })
 
     output$group_review_summary <- renderText({
-      group_id <- current_review_group_id()
-      group_ids <- session_group_ids(session_data(), group_membership())
-      group_count <- length(group_ids)
-      if (is.null(group_id) || group_count == 0) {
-        return(paste0(group_count, " group(s) in session"))
-      }
-      paste0("Reviewing group ", group_id, " | ", group_count, " group(s) in session")
+      gm <- members()
+      gm <- gm[gm$rec_id %in% session_ids(), ]
+      id <- current_review_group_id()
+      reviewed <- if (!is.null(id)) members()[members()[[parent_column()]] %in% id, ] else gm[FALSE, ]
+      labels <- function(x) paste(sort(unique(x)), collapse = ", ")
+      review <- if (nrow(reviewed)) paste("Reviewing calls", labels(reviewed$group_ID), "| bouts", labels(reviewed$bout_ID), "| individuals", labels(reviewed$individual_ID), "|") else ""
+      paste(review, length(unique(gm$group_ID)), "call(s)", length(unique(stats::na.omit(gm$bout_ID))), "bout(s)",
+        length(unique(stats::na.omit(gm$individual_ID))), "individual(s) in session")
     })
 
     output$action_summary <- renderText({
-      paste0(
-        nrow(groups_df()),
-        " grouped rows | ",
-        nrow(removed_points_df()),
-        " removed rows | ",
-        length(action_selected_rec_ids()),
-        " selected"
-      )
+      gm <- members()
+      gm <- gm[gm$rec_id %in% session_ids(), ]
+      count <- function(x) paste(sum(!is.na(x)), "in", length(unique(stats::na.omit(x))))
+      paste(length(session_ids()), "detections |", count(gm$group_ID), "calls |", count(gm$bout_ID), "bouts |",
+        count(gm$individual_ID), "individuals |", sum(removed_membership()$rec_id %in% session_ids()), "removed rows |", length(expanded_ids()), "selected")
     })
 
     output$export_groups <- downloadHandler(
@@ -1500,6 +1613,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
 
     output$selected_spectrograms <- renderUI({
       rows <- selected_rows()
+      if (level() != "Call") rows <- rows[rows$rec_id %in% focal_ids(), ]
       if (nrow(rows) == 0) {
         return(NULL)
       }
@@ -1518,6 +1632,7 @@ mod_detection_timeline_server <- function(id, session_gap_minutes = 30) {
             overlap = 0.75,
             freq_min_hz = frequency_range[[1]],
             freq_max_hz = frequency_range[[2]],
+            align_starts = level() != "Call",
             buffer_seconds = input$spectro_buffer_seconds
           )
           out_path <- file.path(spectro_cache_dir(), "current_comparison.png")
